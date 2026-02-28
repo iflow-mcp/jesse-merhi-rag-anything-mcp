@@ -1,9 +1,9 @@
 [project]
-name = "rag-anything-mcp"
+name = "iflow-mcp_jesse-merhi-rag-anything-mcp"
 version = "0.1.0"
 description = "MCP server for RAG (Retrieval-Augmented Generation) operations on directories using raganything library"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
     "graspologic>=3.4.1",
     "mcp[cli]>=1.10.1",
@@ -16,6 +16,10 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["ruff", "pytest"]
+
+[project.scripts]
+rag-anything-mcp = "main:app"
+iflow-mcp-jesse-merhi-rag-anything-mcp = "main:app"
 
 
 [tool.uv.sources]

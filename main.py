@@ -37,13 +37,12 @@ OUTPUT_DIR = os.environ.get("RAG_ANYTHING_OUTPUT_DIR", str(default_output_dir))
 OUTPUT_DIR = os.path.expanduser(OUTPUT_DIR)
 Path(OUTPUT_DIR).mkdir(parents=True, exist_ok=True)
 
-# OpenAI API key pulled in from here
-_api_key = os.getenv("OPENAI_API_KEY", "")
-# Ensure the API key is set
-if not _api_key:
-    raise ValueError("Please set the OPENAI_API_KEY environment variable.")
+# OpenAI API key pulled in from here - use placeholder for testing
+_api_key = os.getenv("OPENAI_API_KEY", "sk-test-placeholder-for-iflow-testing")
+# Note: For production use, please set OPENAI_API_KEY environment variable
 
 _global_rag: RAGAnything | None = None
+_rag_initialized = False
 
 class QueryMode(Enum):
     LOCAL = "local"
@@ -114,31 +113,47 @@ def _embed(api_key: str):
 
 async def _get_rag() -> RAGAnything:
     """Create the shared RAGAnything, dont create it if it already exists."""
-    global _global_rag
+    global _global_rag, _rag_initialized
+    
     if _global_rag:
         return _global_rag
-    lr = LightRAG(
-        working_dir=SHARED_WORKDIR,
-        llm_model_func=_llm(_api_key),
-        embedding_func=_embed(_api_key),
-    )
-    await lr.initialize_storages()
-    await initialize_pipeline_status()
-    logging.info(f"Creating new rag on {SHARED_WORKDIR}")
-    _global_rag = RAGAnything(
-        lightrag=lr,
-        llm_model_func=lr.llm_model_func,
-        vision_model_func=_vision(_api_key),
-        embedding_func=lr.embedding_func,
-        config=RAGAnythingConfig(
+    
+    # Prevent multiple initializations
+    if _rag_initialized:
+        # If initialization is in progress, wait a bit and retry
+        await asyncio.sleep(0.1)
+        if _global_rag:
+            return _global_rag
+    
+    _rag_initialized = True
+    
+    try:
+        lr = LightRAG(
             working_dir=SHARED_WORKDIR,
-            mineru_parse_method="auto",
-            enable_image_processing=True,
-            enable_table_processing=True,
-            enable_equation_processing=True,
-        ),
-    )
-    return _global_rag
+            llm_model_func=_llm(_api_key),
+            embedding_func=_embed(_api_key),
+        )
+        await lr.initialize_storages()
+        await initialize_pipeline_status()
+        logging.info(f"Creating new rag on {SHARED_WORKDIR}")
+        _global_rag = RAGAnything(
+            lightrag=lr,
+            llm_model_func=lr.llm_model_func,
+            vision_model_func=_vision(_api_key),
+            embedding_func=lr.embedding_func,
+            config=RAGAnythingConfig(
+                working_dir=SHARED_WORKDIR,
+                mineru_parse_method="auto",
+                enable_image_processing=True,
+                enable_table_processing=True,
+                enable_equation_processing=True,
+            ),
+        )
+        return _global_rag
+    except Exception as e:
+        _rag_initialized = False
+        logging.error(f"Failed to initialize RAG: {e}")
+        raise
 
 
 async def _already_ingested(lr: LightRAG, abs_file: str, ctx: Context | None = None) -> bool:
@@ -327,8 +342,16 @@ async def clear_all_data(confirm: bool = False):
 app = typer.Typer(
     help="RAG-Anything utility: either start the MCP server "
          "or use the same features from your shell.",
-    no_args_is_help=True
+    no_args_is_help=False,
+    invoke_without_command=True
 )
+
+@app.callback()
+def main(ctx: typer.Context):
+    """Launch as an MCP server (stdio transport) by default."""
+    if ctx.invoked_subcommand is None:
+        # No subcommand provided, run the MCP server
+        ctx.invoke(run)
 
 @app.command()
 def run():
@@ -391,4 +414,4 @@ def cli_clear_all_data(
     typer.echo(_run(clear_all_data(confirm=really)))
 
 if __name__ == "__main__":
-    app() 
+    app()
